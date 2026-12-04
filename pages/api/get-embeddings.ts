@@ -96,6 +96,7 @@ async function createMistralEmbedding(input: string, apiKey: string): Promise<nu
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   let { messages, matchthreshold, extended, matchcount } = req.query as QueryParams
   let extendedQuery = ''
+  let step = 'setup'
 
   try {
     if (!mistralKey) {
@@ -130,8 +131,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const sanitizedQuery = query.trim()
 
     // Create embedding from query using Mistral
+    step = 'mistral'
     const embedding = await createMistralEmbedding(sanitizedQuery.replaceAll('\n', ' '), mistralKey)
 
+    step = 'hasura'
     const data = await fetchGraphQL(matchQuery, {
       args: {
         // pgvector expects a string-encoded array, e.g. "[0.1,0.2,...]"
@@ -152,6 +155,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error(`${error.message}: ${JSON.stringify(error.data)}`)
     } else {
       console.error(error)
+    }
+    if (req.query.debug === '1') {
+      const upstreamStatus =
+        error instanceof ApplicationError
+          ? /: (\d{3})$/.exec(error.message)?.[1]
+          : undefined
+      return res.status(500).json({ step, upstreamStatus })
     }
     return res.status(500).json({ error: 'There was an error processing your request' })
   }
